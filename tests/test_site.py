@@ -341,6 +341,8 @@ class BuildTest(unittest.TestCase):
             self.assertIn('<a href="https://example.org/news/forli/?id=7" rel="noopener noreferrer" target="_blank">'
                           'Il razzo Fred decolla dal campus di Forlì</a>', html)
             self.assertIn('referrerpolicy="no-referrer"', html)
+            self.assertRegex(html, r'<a href="https://news\.google\.com/search\?q=%22Aurora\+Rocketry%22&amp;hl=(it-IT|en-US)[^"]*"[^>]*>'
+                                   + ("Show more" if heading == "In the news" else "Mostra altri"))
             self.assertNotIn("javascript:", html)
         self.assertIn("27 Ott 2026", (self.out / "it/work/aurora-rocketry/index.html").read_text())
         self.assertNotIn('id="news"', (self.out / "work/lamp/index.html").read_text())

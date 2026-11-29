@@ -263,6 +263,15 @@ def _is_google(article: Article) -> bool:
     return _host(article.url) == "news.google.com"
 
 
+def more_url(cfg: dict, lang: str) -> str:
+    """Google News search page for the team, in the market that matches ``lang`` (the first one otherwise)."""
+    markets = cfg.get("markets", ["it-IT", "en-US"])
+    market = next((m for m in markets if m.split("-")[0] == lang), markets[0])
+    code, _, region = market.partition("-")
+    return (f"https://news.google.com/search?q={quote_plus(cfg.get('query', cfg['phrase']))}"
+            f"&hl={market}&gl={region}&ceid={region}:{code}")
+
+
 def merge(groups: list[list[Article]], limit: int) -> list[Article]:
     """Newest first; the same article (by link, or by headline for the same story) appears once."""
     seen_links: set[tuple[str, str]] = set()

@@ -40,17 +40,18 @@
   <section class="news" id="news" aria-labelledby="news-title">
     <h2 id="news-title">{{ ui.news_heading }}</h2>
     <p>{{ ui.news_intro }}</p>
-    <ul class="news-grid">
+    <ul class="news-list">
       {% for a in news %}
-      <li class="news-card">
-        {% if a.image %}
-        <div class="news-thumb"><img src="{{ a.image }}" alt="{{ ui.news_photo.format(source=a.source) }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentNode.hidden=true"></div>
-        {% endif %}
-        <p class="news-meta">{{ a.source }}{% if a.date %} · <time datetime="{{ a.date.isoformat() }}">{{ fmt_date(a.date, lang) }}</time>{% endif %}</p>
-        <h3><a href="{{ a.url }}" rel="noopener noreferrer" target="_blank">{{ a.title }}</a></h3>
+      <li class="news-row">
+        <div class="news-thumb">{% if a.image %}<img src="{{ a.image }}" alt="{{ ui.news_photo.format(source=a.source) }}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</div>
+        <div class="news-body">
+          <p class="news-meta">{{ a.source }}{% if a.date %} · <time datetime="{{ a.date.isoformat() }}">{{ fmt_date(a.date, lang) }}</time>{% endif %}</p>
+          <h3><a href="{{ a.url }}" rel="noopener noreferrer" target="_blank">{{ a.title }}</a></h3>
+        </div>
       </li>
       {% endfor %}
     </ul>
+    <p class="news-more"><a href="{{ news_more }}" rel="noopener noreferrer" target="_blank">{{ ui.news_more }} →</a></p>
   </section>
   {% endif %}
 

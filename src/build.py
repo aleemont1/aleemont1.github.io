@@ -142,6 +142,7 @@ def build(out: Path, offline: bool = False, activity_json: str | None = None,
             path = f"/work/{project['slug']}/"
             html = env.get_template("work.html").render(
                 **common, path=path, alternates=alternates(path), project=project, news=articles,
+                news_more=news.more_url(data["news"], lang),
                 next_project=projects[(i + 1) % len(projects)] if len(projects) > 1 else None,
                 jsonld=seo.project(c, project, alternates(path)[lang], home_url, lang),
             )
