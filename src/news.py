@@ -16,7 +16,9 @@ leaves the section smaller (or hidden, when nothing at all came back).
 from __future__ import annotations
 
 import datetime as dt
+import json
 import logging
+import os
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -306,3 +308,41 @@ def load(cfg: dict, cached: str | None = None, timeout: float = 15) -> list[Arti
         enriched.append(article)
     log.info("News: %d articles (%d with a photo)", len(enriched), sum(1 for a in enriched if a.image))
     return enriched
+
+
+# --- A cache, so the site can rebuild often while the news refresh rarely ----------------------
+
+def save(articles: list[Article], path: str) -> None:
+    rows = [{"title": a.title, "url": a.url, "source": a.source,
+             "date": a.date.isoformat() if a.date else None, "image": a.image} for a in articles]
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(rows, f, ensure_ascii=False, indent=1)
+
+
+def read(path: str) -> list[Article] | None:
+    """The articles saved by ``save``, or None when there is no usable file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            rows = json.load(f)
+        return [Article(title=r["title"], url=clean_url(r["url"]) or "", source=r["source"],
+                        date=dt.date.fromisoformat(r["date"]) if r.get("date") else None,
+                        image=_https_image(r.get("image")))
+                for r in rows if clean_url(r.get("url"))]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def load_cached(cfg: dict, cache: str, timeout: float = 15) -> list[Article]:
+    """``load``, but reuse ``cache`` when it exists; a fresh result is saved only if it isn't empty."""
+    cached = read(cache)
+    if cached:
+        log.info("News: %d articles from %s", len(cached), cache)
+        return cached
+    articles = load(cfg, timeout=timeout)
+    if articles:
+        try:
+            save(articles, cache)
+        except OSError as exc:
+            log.warning("News cache not written: %s", exc)
+    return articles

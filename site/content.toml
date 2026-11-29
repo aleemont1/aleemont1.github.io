@@ -38,7 +38,7 @@ knows_about = ["Embedded software", "C++", "ESP32", "FreeRTOS", "LoRa", "Rocket 
 noindex_paths = ["/curriculum-vitae/", "/one-page-cv/"]
 
 # Press coverage shown at the bottom of the Aurora Rocketry page (src/news.py). It is looked up
-# at build time, and the site is rebuilt every hour. `pinned` URLs always show up: title, photo,
+# at build time, once a month. `pinned` URLs always show up: title, photo,
 # outlet and date are read from the page itself. Everything else comes from a news search, and
 # only results that literally contain `phrase` are kept.
 [news]
@@ -71,7 +71,7 @@ thesis = "Thesis (PDF)"
 back = "All projects"
 next = "Next"
 news_heading = "In the news"
-news_intro = "What the press says about the team. The list is looked up online and refreshed every hour."
+news_intro = "What the press says about the team. The list is looked up online and refreshed once a month."
 news_photo = "Photo from the article, via {source}"
 contributions = "{n} contributions in the last 12 months, on {days} different days."
 contributions_cell = "{n} contributions on {date}"
@@ -116,7 +116,7 @@ thesis = "Tesi (PDF)"
 back = "Tutti i progetti"
 next = "Prossimo"
 news_heading = "Sui giornali"
-news_intro = "Cosa dice la stampa del team. L'elenco viene cercato online e aggiornato ogni ora."
+news_intro = "Cosa dice la stampa del team. L'elenco viene cercato online e aggiornato una volta al mese."
 news_photo = "Foto dell'articolo, da {source}"
 contributions = "{n} contributi negli ultimi 12 mesi, in {days} giorni diversi."
 contributions_cell = "{n} contributi il {date}"

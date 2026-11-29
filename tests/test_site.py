@@ -173,6 +173,20 @@ class NewsTest(unittest.TestCase):
         self.assertEqual(forli.image, "https://example.org/own.jpg")  # the article's photo beats Bing's thumbnail
         self.assertFalse(any("google.com" in call.args[0] and "CBM" in call.args[0] for call in fetch.call_args_list))
 
+    def test_cache_is_reused_until_it_is_missing(self):
+        import os
+        articles = news.load(self.CFG, cached=str(FIXTURES / "news.xml"))
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "new-dir", "news.json")  # the folder doesn't exist yet in CI
+            with mock.patch("src.news.load", return_value=articles) as fresh:
+                self.assertEqual(news.load_cached(self.CFG, cache), articles)  # looked up and saved
+                self.assertEqual(news.load_cached(self.CFG, cache), articles)  # read back
+            self.assertEqual(fresh.call_count, 1)
+            self.assertEqual(news.read(cache), articles)
+            with mock.patch("src.news.load", return_value=[]) as fresh:
+                self.assertEqual(news.load_cached(self.CFG, os.path.join(tmp, "empty.json")), [])
+            self.assertFalse(os.path.exists(os.path.join(tmp, "empty.json")))  # failures are not cached
+
     def test_everything_down_is_empty(self):
         with mock.patch("src.news.requests.get", side_effect=OSError("offline")):
             self.assertEqual(news.load(self.CFG), [])

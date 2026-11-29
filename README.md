@@ -37,8 +37,9 @@ gets its own page at `/work/<slug>/`.
 The bottom of the Aurora Rocketry page lists articles about the team, with photo, outlet, date and a link.
 At build time `src/news.py` merges the `pinned` URLs in the `[news]` table of `content.toml` (title and photo
 are read from the page's Open Graph tags) with a Bing News and Google News search for the team's name, keeps
-only results that literally contain it, and drops duplicates. The hourly workflow rebuilds the site, so the
-list refreshes by itself; to force an article in, add its URL to `pinned`. If every source is down the
+only results that literally contain it, and drops duplicates. The result is cached (`--news-cache`, kept by `actions/cache` under a key with the month and a hash of
+`content.toml`), so the hourly rebuilds reuse it and the list refreshes once a month, or when a push changes
+the settings; to force an article in, add its URL to `pinned`. If every source is down the
 section is simply hidden.
 
 ## Running locally

@@ -32,10 +32,22 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -t . -v
 
+      # The site rebuilds every hour, but press coverage is only looked up once a month (or when the
+      # [news] settings change): the cache key holds the month and a hash of what decides the result.
+      - name: Month for the news cache
+        id: month
+        run: echo "ym=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore news cache
+        uses: actions/cache@v4
+        with:
+          path: .news-cache
+          key: news-${{ steps.month.outputs.ym }}-${{ hashFiles('site/content.toml', 'src/news.py') }}
+
       - name: Build
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python -m src.build --out _site
+        run: python -m src.build --out _site --news-cache .news-cache/news.json
 
       - name: Upload site
         if: github.ref == 'refs/heads/main'

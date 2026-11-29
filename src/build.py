@@ -3,6 +3,7 @@
     python -m src.build --out _site
     python -m src.build --out _site --offline        # no network: no heatmap, no posts, no news
     python -m src.build --activity-json f.json --feed-xml rss.xml --news-xml news.xml   # local fixtures
+    python -m src.build --news-cache .news-cache/news.json   # look news up only if the file is missing
 
 Pages: / (English), /it/ (Italian), /work/<slug>/ and /it/work/<slug>/ for
 projects with a case study, plus 404.html, sitemap.xml, robots.txt and llms.txt.
@@ -67,7 +68,8 @@ def _write(out: Path, rel: str, html: str) -> None:
 
 
 def build(out: Path, offline: bool = False, activity_json: str | None = None,
-          feed_xml: str | None = None, news_xml: str | None = None) -> list[str]:
+          feed_xml: str | None = None, news_xml: str | None = None,
+          news_cache: str | None = None) -> list[str]:
     data = content.load(SITE / "content.toml")
     languages: list[str] = data["languages"]
     default: str = data["default_language"]
@@ -90,7 +92,10 @@ def build(out: Path, offline: bool = False, activity_json: str | None = None,
         posts = feed.load(site["blog"], feed_xml)
     articles: list[news.Article] = []
     if news_xml or not offline:
-        articles = news.load(data["news"], news_xml)
+        if news_cache and not news_xml:
+            articles = news.load_cached(data["news"], news_cache)
+        else:
+            articles = news.load(data["news"], news_xml)
 
     env = Environment(
         loader=FileSystemLoader(SITE / "templates"),
@@ -183,8 +188,10 @@ def main() -> None:
     parser.add_argument("--activity-json", help="read the contribution calendar from this GraphQL response")
     parser.add_argument("--feed-xml", help="read blog posts from this RSS file")
     parser.add_argument("--news-xml", help="read press coverage from this news-search RSS file")
+    parser.add_argument("--news-cache", help="JSON file that keeps the press coverage between builds: "
+                                             "used if it exists, written after a fresh lookup if not")
     args = parser.parse_args()
-    build(args.out, args.offline, args.activity_json, args.feed_xml, args.news_xml)
+    build(args.out, args.offline, args.activity_json, args.feed_xml, args.news_xml, args.news_cache)
 
 
 if __name__ == "__main__":
