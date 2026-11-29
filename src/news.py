@@ -5,9 +5,12 @@ Two sources, merged and deduplicated:
 * ``pinned``: article URLs listed in content.toml. Title, photo, outlet and date are read from
   the page's own Open Graph tags, so only the URL has to be typed.
 * discovery: the Bing News and Google News RSS search for the team's name. Bing links carry the
-  real article URL (and a thumbnail); Google's are opaque redirects with no photo, so they only
-  fill in what Bing missed. Results must literally mention the team's name, because both engines
-  also match "aurora" and "rocketry" on their own (NASA's auroral rockets, for example).
+  real article URL (and a thumbnail). Google's are redirects; the old ones encode the article's
+  URL and are decoded, the new ones stay opaque (no photo). Bing matches "aurora" and "rocketry"
+  on their own (NASA's auroral rockets, for example), so its results must literally mention the
+  team's name in the title or snippet. Google honours the quoted phrase in the article's full
+  text, which is how it finds pieces whose headline never names the team ("Il razzo Fred vola"),
+  but its feed has no snippet, so its results are trusted instead.
 
 Every network step is best effort: a source being down must not break the portfolio, it just
 leaves the section smaller (or hidden, when nothing at all came back).
@@ -15,6 +18,7 @@ leaves the section smaller (or hidden, when nothing at all came back).
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import json
 import logging
@@ -115,8 +119,24 @@ def _unwrap_bing(link: str) -> str:
     return link
 
 
-def parse_rss(xml: str, phrase: str, exclude: tuple[str, ...] = ()) -> list[Article]:
-    """Articles from a Bing/Google News RSS document that literally mention ``phrase``."""
+def _decode_google(link: str) -> str:
+    """Old-style Google News links (``/rss/articles/CBMi...``) carry the article URL, base64 encoded.
+    The newer opaque ones can't be read offline: they are returned unchanged."""
+    parts = urlsplit(link)
+    if parts.netloc.lower() != "news.google.com" or "/articles/" not in parts.path:
+        return link
+    token = parts.path.rsplit("/", 1)[-1]
+    try:
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+    except ValueError:
+        return link
+    found = re.search(rb"https?://[\x21-\x7e]+", raw)
+    return found.group(0).decode("ascii") if found else link
+
+
+def parse_rss(xml: str, phrase: str, exclude: tuple[str, ...] = (), trust: bool = False) -> list[Article]:
+    """Articles from a Bing/Google News RSS document that literally mention ``phrase``
+    (unless the engine already matched it against the full text: ``trust``)."""
     wanted = _fold(phrase)
     root = ET.fromstring(xml)
     found = []
@@ -124,13 +144,13 @@ def parse_rss(xml: str, phrase: str, exclude: tuple[str, ...] = ()) -> list[Arti
         fields: dict[str, str] = {}
         for child in item:
             fields.setdefault(_local(child.tag), (child.text or "").strip())
-        title, link = fields.get("title", ""), clean_url(_unwrap_bing(fields.get("link", "")))
+        title, link = fields.get("title", ""), clean_url(_decode_google(_unwrap_bing(fields.get("link", ""))))
         if not title or not link or _host(link) in exclude:
             continue
         source = fields.get("source", "")
         if source and title.endswith(f" - {source}"):  # Google appends the outlet to the headline
             title = title[: -len(source) - 3].rstrip()
-        if wanted not in _fold(f"{title} {_text(fields.get('description', ''))}"):
+        if not trust and wanted not in _fold(f"{title} {_text(fields.get('description', ''))}"):
             continue
         date = None
         if fields.get("pubdate"):
@@ -228,13 +248,14 @@ def fetch_page(url: str, timeout: float = 15) -> dict[str, object]:
 
 # --- Putting it together ---------------------------------------------------------------------
 
-def _search_urls(query: str, markets: list[str]) -> list[str]:
+def _search_urls(query: str, markets: list[str]) -> list[tuple[str, bool]]:
+    """(RSS url, trust the engine's matching) for each engine and market."""
     urls = []
     for market in markets:
         lang, _, region = market.partition("-")
-        urls.append(f"https://www.bing.com/news/search?q={quote_plus(query)}&format=rss&setlang={lang}&cc={region}")
-        urls.append(f"https://news.google.com/rss/search?q={quote_plus(query)}"
-                    f"&hl={market}&gl={region}&ceid={region}:{lang}")
+        urls.append((f"https://www.bing.com/news/search?q={quote_plus(query)}&format=rss&setlang={lang}&cc={region}", False))
+        urls.append((f"https://news.google.com/rss/search?q={quote_plus(query)}"
+                     f"&hl={market}&gl={region}&ceid={region}:{lang}", True))
     return urls
 
 
@@ -289,9 +310,9 @@ def load(cfg: dict, cached: str | None = None, timeout: float = 15) -> list[Arti
 
     pinned = _pinned(cfg.get("pinned", []), timeout)
     groups.append(pinned)
-    for url in _search_urls(cfg.get("query", phrase), cfg.get("markets", ["it-IT", "en-US"])):
+    for url, trust in _search_urls(cfg.get("query", phrase), cfg.get("markets", ["it-IT", "en-US"])):
         try:
-            groups.append(parse_rss(_get(url, timeout).text, phrase, exclude))
+            groups.append(parse_rss(_get(url, timeout).text, phrase, exclude, trust))
         except Exception as exc:
             log.warning("News search unavailable (%s): %s", urlsplit(url).netloc, exc)
 

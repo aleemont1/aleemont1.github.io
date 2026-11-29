@@ -39,8 +39,8 @@ noindex_paths = ["/curriculum-vitae/", "/one-page-cv/"]
 
 # Press coverage shown at the bottom of the Aurora Rocketry page (src/news.py). It is looked up
 # at build time, once a month. `pinned` URLs always show up: title, photo,
-# outlet and date are read from the page itself. Everything else comes from a news search, and
-# only results that literally contain `phrase` are kept.
+# outlet and date are read from the page itself. Everything else comes from a news search: Bing's
+# results must contain `phrase` in the title or snippet, Google's quoted search is trusted.
 [news]
 phrase = "Aurora Rocketry"
 query = "\"Aurora Rocketry\""

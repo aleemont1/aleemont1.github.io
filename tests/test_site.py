@@ -113,6 +113,20 @@ class NewsTest(unittest.TestCase):
         self.assertEqual(first.image, "https://www.bing.com/th?id=ON.ABC&pid=News")  # upgraded to https
         self.assertTrue(all(a.url.startswith("https://") for a in articles))
 
+    def test_google_results_are_trusted_and_old_links_decoded(self):
+        import base64
+        legacy = base64.urlsafe_b64encode(b"\x08\x13\x22\x1ehttps://paper.example/a/forli?utm_x=1").decode().rstrip("=")
+        xml = (f'<rss><channel>'
+               f'<item><title>Il razzo Fred vola - Paper</title><link>https://news.google.com/rss/articles/{legacy}?oc=5</link>'
+               f'<pubDate>Tue, 27 Oct 2026 08:00:00 GMT</pubDate><source url="https://paper.example">Paper</source></item>'
+               f'<item><title>Altro</title><link>https://news.google.com/rss/articles/AU_yqLopaque</link></item>'
+               f'</channel></rss>')
+        self.assertEqual(news.parse_rss(xml, "Aurora Rocketry"), [])  # a loose engine must name the team
+        articles = news.parse_rss(xml, "Aurora Rocketry", trust=True)
+        self.assertEqual(articles[0].title, "Il razzo Fred vola")
+        self.assertEqual(articles[0].url, "https://paper.example/a/forli")  # decoded, tracking removed
+        self.assertEqual(articles[1].url, "https://news.google.com/rss/articles/AU_yqLopaque")  # left alone
+
     def test_merge_dedupes_and_sorts_newest_first(self):
         articles = news.parse_rss((FIXTURES / "news.xml").read_text(), "Aurora Rocketry",
                                   exclude=("blog.aleemont.dev",))
@@ -155,7 +169,7 @@ class NewsTest(unittest.TestCase):
 
         def get(url, **kwargs):
             self.assertIn("aleemont", kwargs["headers"]["User-Agent"])
-            if "bing.com" in url:
+            if "bing.com/news" in url:
                 return Response(rss, url)
             if url.startswith("https://example.net/fred"):
                 return Response(self.PAGE.encode(), url)
