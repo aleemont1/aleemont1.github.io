@@ -37,6 +37,18 @@ knows_about = ["Embedded software", "C++", "ESP32", "FreeRTOS", "LoRa", "Rocket 
 # them except the landing page, which has its own noindex meta.
 noindex_paths = ["/curriculum-vitae/", "/one-page-cv/"]
 
+# Press coverage shown at the bottom of the Aurora Rocketry page (src/news.py). It is looked up
+# at build time, and the site is rebuilt every hour. `pinned` URLs always show up: title, photo,
+# outlet and date are read from the page itself. Everything else comes from a news search, and
+# only results that literally contain `phrase` are kept.
+[news]
+phrase = "Aurora Rocketry"
+query = "\"Aurora Rocketry\""
+markets = ["it-IT", "en-US"]
+limit = 6
+pinned = ["https://www.newsistruzione.it/2026/10/27/razzo-fred-campus-forli"]
+exclude_domains = ["aleemont.dev", "aleemont1.github.io", "blog.aleemont.dev"]
+
 # Interface strings
 [ui.en]
 nav_work = "Projects"
@@ -58,6 +70,9 @@ paper = "Paper"
 thesis = "Thesis (PDF)"
 back = "All projects"
 next = "Next"
+news_heading = "In the news"
+news_intro = "What the press says about the team. The list is looked up online and refreshed every hour."
+news_photo = "Photo from the article, via {source}"
 contributions = "{n} contributions in the last 12 months, on {days} different days."
 contributions_cell = "{n} contributions on {date}"
 contributions_cell_one = "1 contribution on {date}"
@@ -100,6 +115,9 @@ paper = "Paper"
 thesis = "Tesi (PDF)"
 back = "Tutti i progetti"
 next = "Prossimo"
+news_heading = "Sui giornali"
+news_intro = "Cosa dice la stampa del team. L'elenco viene cercato online e aggiornato ogni ora."
+news_photo = "Foto dell'articolo, da {source}"
 contributions = "{n} contributi negli ultimi 12 mesi, in {days} giorni diversi."
 contributions_cell = "{n} contributi il {date}"
 contributions_cell_one = "1 contributo il {date}"
@@ -152,6 +170,7 @@ links = [
 ]
 
 [projects.detail]
+news = true
 og_image = "/assets/og/aurora-rocketry.jpg"
 seo_title = { en = "Aurora Rocketry flight software", it = "Software di volo Aurora Rocketry" }
 seo_description = { en = "Flight software and LoRa telemetry for Aurora Rocketry's Borealis and Nemesis rockets: ESP32-S3 flight computer, Kalman filter, state machine, EuRoC 2025.", it = "Software di volo e telemetria LoRa per i razzi Borealis e Nemesis di Aurora Rocketry: flight computer ESP32-S3, filtro di Kalman, macchina a stati, EuRoC 2025." }

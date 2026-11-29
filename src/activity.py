@@ -100,6 +100,9 @@ def _format_date(day: dt.date, lang: str) -> str:
     return f"{month} {day.day}, {day.year}" if lang == "en" else f"{day.day} {month} {day.year}"
 
 
+format_date = _format_date
+
+
 def _cell_label(day: Day, ui: dict, lang: str) -> str:
     date = _format_date(day.date, lang)
     if day.count == 0:

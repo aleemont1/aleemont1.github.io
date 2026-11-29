@@ -222,6 +222,19 @@ h3 { font-size: 1.1rem; }
 .facts th { width: 9rem; font: 0.8125rem var(--mono); color: var(--muted); font-weight: 400; padding-top: 0.6rem; }
 .next { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
 
+/* Press coverage */
+.news { margin-top: 2.5rem; }
+.news .news-grid { list-style: none; margin: 1.25rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 1.25rem; }
+.news-card { position: relative; display: flex; flex-direction: column; padding: 0 0 0.25rem; }
+.news-thumb { aspect-ratio: 16 / 9; margin-bottom: 0.75rem; border-radius: 0.75rem; overflow: hidden; background: var(--surface); }
+.news-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.news-card .news-meta { margin: 0 0 0.25rem; font: 0.8125rem/1.4 var(--mono); color: var(--muted); }
+.news-card h3 { margin: 0; font-size: 1.0625rem; line-height: 1.4; }
+.news-card h3 a { color: var(--fg); text-decoration: none; }
+.news-card h3 a::after { content: ""; position: absolute; inset: 0; }
+.news-card:hover h3 a, .news-card h3 a:focus-visible { color: var(--accent); }
+.news-card:hover .news-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 /* Bar chart */
 .chart { margin: 1.5rem 0; padding: 1.25rem; border: 1px solid var(--border); border-radius: 0.75rem; }
 .chart-title { font-weight: 600; font-size: 0.9375rem; margin-bottom: 1rem; }

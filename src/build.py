@@ -1,8 +1,8 @@
 """Build the portfolio into a static directory.
 
     python -m src.build --out _site
-    python -m src.build --out _site --offline        # no network: no heatmap, no posts
-    python -m src.build --activity-json f.json --feed-xml rss.xml   # local fixtures
+    python -m src.build --out _site --offline        # no network: no heatmap, no posts, no news
+    python -m src.build --activity-json f.json --feed-xml rss.xml --news-xml news.xml   # local fixtures
 
 Pages: / (English), /it/ (Italian), /work/<slug>/ and /it/work/<slug>/ for
 projects with a case study, plus 404.html, sitemap.xml, robots.txt and llms.txt.
@@ -23,7 +23,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoescape
 from markupsafe import Markup
 
-from . import activity, content, feed, seo
+from . import activity, content, feed, news, seo
 
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
@@ -67,7 +67,7 @@ def _write(out: Path, rel: str, html: str) -> None:
 
 
 def build(out: Path, offline: bool = False, activity_json: str | None = None,
-          feed_xml: str | None = None) -> list[str]:
+          feed_xml: str | None = None, news_xml: str | None = None) -> list[str]:
     data = content.load(SITE / "content.toml")
     languages: list[str] = data["languages"]
     default: str = data["default_language"]
@@ -88,6 +88,9 @@ def build(out: Path, offline: bool = False, activity_json: str | None = None,
         calendar = activity.load(site["github_user"], os.getenv("GITHUB_TOKEN"), activity_json)
     if feed_xml or not offline:
         posts = feed.load(site["blog"], feed_xml)
+    articles: list[news.Article] = []
+    if news_xml or not offline:
+        articles = news.load(data["news"], news_xml)
 
     env = Environment(
         loader=FileSystemLoader(SITE / "templates"),
@@ -96,10 +99,11 @@ def build(out: Path, offline: bool = False, activity_json: str | None = None,
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.globals.update(icon=_icons(), css_hash=css_hash, languages=languages)
+    env.globals.update(icon=_icons(), css_hash=css_hash, languages=languages, fmt_date=activity.format_date)
 
     detail_slugs = [p["slug"] for p in data["projects"] if "detail" in p]
     pages = ["/"] + [f"/work/{slug}/" for slug in detail_slugs]
+    news_pages = {f"/work/{p['slug']}/" for p in data["projects"] if p.get("detail", {}).get("news")}
     written: list[str] = []
 
     for lang in languages:
@@ -132,7 +136,7 @@ def build(out: Path, offline: bool = False, activity_json: str | None = None,
         for i, project in enumerate(projects):
             path = f"/work/{project['slug']}/"
             html = env.get_template("work.html").render(
-                **common, path=path, alternates=alternates(path), project=project,
+                **common, path=path, alternates=alternates(path), project=project, news=articles,
                 next_project=projects[(i + 1) % len(projects)] if len(projects) > 1 else None,
                 jsonld=seo.project(c, project, alternates(path)[lang], home_url, lang),
             )
@@ -146,13 +150,14 @@ def build(out: Path, offline: bool = False, activity_json: str | None = None,
     _write(out, "404.html", env.get_template("404.html").render(**common, path="/404", alternates={}, jsonld=None))
     written.append("404.html")
 
-    # The home page changes every day (heatmap, latest posts); the case studies when the content does.
+    # The home page changes every day (heatmap, latest posts), and so do the pages that list news;
+    # the other case studies change when the content does.
     changed = _content_date()
     today = datetime.now(timezone.utc).date().isoformat()
     urls = [
         {
             "loc": site["url"] + _prefix(l, default) + p,
-            "lastmod": today if p == "/" and (calendar or posts) else changed,
+            "lastmod": today if (p == "/" and (calendar or posts)) or (p in news_pages and articles) else changed,
             "alternates": {m: site["url"] + _prefix(m, default) + p for m in languages},
             "default": site["url"] + _prefix(default, default) + p,
         }
@@ -165,8 +170,8 @@ def build(out: Path, offline: bool = False, activity_json: str | None = None,
     (out / "llms.txt").write_text(
         seo.llms_txt(c, f"{site['url']}{_prefix(other[0], default)}/" if other else None), encoding="utf-8")
     (out / ".nojekyll").write_text("", encoding="utf-8")
-    log.info("Wrote %d pages to %s (heatmap: %s, posts: %d)",
-             len(written), out, "yes" if calendar else "no", len(posts))
+    log.info("Wrote %d pages to %s (heatmap: %s, posts: %d, news: %d)",
+             len(written), out, "yes" if calendar else "no", len(posts), len(articles))
     return written
 
 
@@ -177,8 +182,9 @@ def main() -> None:
     parser.add_argument("--offline", action="store_true", help="skip GitHub and blog requests")
     parser.add_argument("--activity-json", help="read the contribution calendar from this GraphQL response")
     parser.add_argument("--feed-xml", help="read blog posts from this RSS file")
+    parser.add_argument("--news-xml", help="read press coverage from this news-search RSS file")
     args = parser.parse_args()
-    build(args.out, args.offline, args.activity_json, args.feed_xml)
+    build(args.out, args.offline, args.activity_json, args.feed_xml, args.news_xml)
 
 
 if __name__ == "__main__":
