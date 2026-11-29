@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import re
 import tempfile
@@ -6,7 +7,7 @@ from unittest import mock
 from html.parser import HTMLParser
 from pathlib import Path
 
-from src import activity, build, content, feed
+from src import activity, build, content, feed, news
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -90,6 +91,122 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(feed.load("https://blog.aleemont.dev", cached="/does/not/exist.xml"), [])
 
 
+class NewsTest(unittest.TestCase):
+    CFG = {"phrase": "Aurora Rocketry", "exclude_domains": ["blog.aleemont.dev"], "limit": 6,
+           "markets": ["it-IT"], "pinned": ["https://example.net/fred?utm_source=x"]}
+    PAGE = """<html><head><title>Fallback title</title>
+        <meta property="og:title" content="Fred vola - Example Net">
+        <meta property="og:site_name" content="Example Net">
+        <meta property="og:image" content="/img/fred.jpg">
+        <meta property="article:published_time" content="2026-10-27T09:30:00+01:00">
+        </head><body><meta property="og:image" content="https://evil.example/late.jpg"></body></html>"""
+
+    def test_rss_keeps_only_real_mentions_and_unwraps_bing_links(self):
+        articles = news.parse_rss((FIXTURES / "news.xml").read_text(), "Aurora Rocketry",
+                                  exclude=("blog.aleemont.dev",))
+        self.assertEqual([a.title for a in articles],
+                         ["Il razzo Fred decolla dal campus di Forlì", "Aurora Rocketry at EuRoC 2025",
+                          "Aurora Rocketry at EuRoC 2025"])
+        first = articles[0]
+        self.assertEqual(first.url, "https://example.org/news/forli/?id=7")  # real link, no tracking
+        self.assertEqual((first.source, first.date.isoformat()), ("Example Org", "2026-10-27"))
+        self.assertEqual(first.image, "https://www.bing.com/th?id=ON.ABC&pid=News")  # upgraded to https
+        self.assertTrue(all(a.url.startswith("https://") for a in articles))
+
+    def test_google_results_are_trusted_and_old_links_decoded(self):
+        import base64
+        legacy = base64.urlsafe_b64encode(b"\x08\x13\x22\x1ehttps://paper.example/a/forli?utm_x=1").decode().rstrip("=")
+        xml = (f'<rss><channel>'
+               f'<item><title>Il razzo Fred vola - Paper</title><link>https://news.google.com/rss/articles/{legacy}?oc=5</link>'
+               f'<pubDate>Tue, 27 Oct 2026 08:00:00 GMT</pubDate><source url="https://paper.example">Paper</source></item>'
+               f'<item><title>Altro</title><link>https://news.google.com/rss/articles/AU_yqLopaque</link></item>'
+               f'</channel></rss>')
+        self.assertEqual(news.parse_rss(xml, "Aurora Rocketry"), [])  # a loose engine must name the team
+        articles = news.parse_rss(xml, "Aurora Rocketry", trust=True)
+        self.assertEqual(articles[0].title, "Il razzo Fred vola")
+        self.assertEqual(articles[0].url, "https://paper.example/a/forli")  # decoded, tracking removed
+        self.assertEqual(articles[1].url, "https://news.google.com/rss/articles/AU_yqLopaque")  # left alone
+
+    def test_merge_dedupes_and_sorts_newest_first(self):
+        articles = news.parse_rss((FIXTURES / "news.xml").read_text(), "Aurora Rocketry",
+                                  exclude=("blog.aleemont.dev",))
+        merged = news.merge([articles], limit=10)
+        titles = [a.title for a in merged]
+        self.assertEqual(titles.count("Aurora Rocketry at EuRoC 2025"), 1)
+        self.assertEqual(merged[0].date.isoformat(), "2026-10-27")
+        self.assertEqual(len(news.merge([articles], limit=1)), 1)
+
+    def test_page_metadata(self):
+        info = news.parse_page(self.PAGE, "https://example.net/fred")
+        self.assertEqual(info["title"], "Fred vola")  # the " - outlet" suffix is dropped
+        self.assertEqual(info["source"], "Example Net")
+        self.assertEqual(info["image"], "https://example.net/img/fred.jpg")  # relative -> absolute
+        self.assertEqual(info["date"].isoformat(), "2026-10-27")
+
+    def test_unsafe_urls_are_refused(self):
+        self.assertIsNone(news.clean_url("javascript:alert(1)"))
+        info = news.parse_page('<meta property="og:image" content="data:image/png;base64,AAAA">', "https://x.example/")
+        self.assertIsNone(info["image"])
+        self.assertEqual(news.clean_url("https://a.example/p?utm_source=x&id=2#frag"), "https://a.example/p?id=2")
+
+    def test_load_reads_pinned_page_and_searches_with_a_descriptive_agent(self):
+        class Response:
+            def __init__(self, body, url):
+                self.body, self.url, self.encoding = body, url, "utf-8"
+                self.headers = {"content-type": "text/html; charset=utf-8"}
+                self.text = body.decode()
+
+            def raise_for_status(self):
+                pass
+
+            def iter_content(self, size):
+                yield self.body
+
+            def close(self):
+                pass
+
+        rss = (FIXTURES / "news.xml").read_bytes()
+
+        def get(url, **kwargs):
+            self.assertIn("aleemont", kwargs["headers"]["User-Agent"])
+            if "bing.com/news" in url:
+                return Response(rss, url)
+            if url.startswith("https://example.net/fred"):
+                return Response(self.PAGE.encode(), url)
+            if url.startswith("https://example.org/"):
+                return Response(b'<meta property="og:image" content="https://example.org/own.jpg">', url)
+            raise OSError("offline")
+
+        with mock.patch("src.news.requests.get", side_effect=get) as fetch:
+            articles = news.load(self.CFG)
+        urls = [a.url for a in articles]
+        self.assertIn("https://example.net/fred", urls)  # pinned, tracking removed
+        pinned = articles[urls.index("https://example.net/fred")]
+        self.assertEqual((pinned.title, pinned.source), ("Fred vola", "Example Net"))
+        forli = articles[urls.index("https://example.org/news/forli/?id=7")]
+        self.assertEqual(forli.image, "https://example.org/own.jpg")  # the article's photo beats Bing's thumbnail
+        self.assertFalse(any("google.com" in call.args[0] and "CBM" in call.args[0] for call in fetch.call_args_list))
+
+    def test_cache_is_reused_until_it_is_missing(self):
+        import os
+        articles = news.load(self.CFG, cached=str(FIXTURES / "news.xml"))
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = os.path.join(tmp, "new-dir", "news.json")  # the folder doesn't exist yet in CI
+            with mock.patch("src.news.load", return_value=articles) as fresh:
+                self.assertEqual(news.load_cached(self.CFG, cache), articles)  # looked up and saved
+                self.assertEqual(news.load_cached(self.CFG, cache), articles)  # read back
+            self.assertEqual(fresh.call_count, 1)
+            self.assertEqual(news.read(cache), articles)
+            with mock.patch("src.news.load", return_value=[]) as fresh:
+                self.assertEqual(news.load_cached(self.CFG, os.path.join(tmp, "empty.json")), [])
+            self.assertFalse(os.path.exists(os.path.join(tmp, "empty.json")))  # failures are not cached
+
+    def test_everything_down_is_empty(self):
+        with mock.patch("src.news.requests.get", side_effect=OSError("offline")):
+            self.assertEqual(news.load(self.CFG), [])
+        self.assertEqual(news.load(self.CFG, cached="/does/not/exist.xml"), [])
+
+
 class _Links(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -110,7 +227,8 @@ class BuildTest(unittest.TestCase):
         cls.out = Path(cls.tmp.name) / "site"
         cls.pages = build.build(cls.out, offline=True,
                                 activity_json=str(FIXTURES / "contributions.json"),
-                                feed_xml=str(FIXTURES / "rss.xml"))
+                                feed_xml=str(FIXTURES / "rss.xml"),
+                                news_xml=str(FIXTURES / "news.xml"))
 
     @classmethod
     def tearDownClass(cls):
@@ -215,12 +333,32 @@ class BuildTest(unittest.TestCase):
         self.assertNotIn("curriculum-vitae", text)
         self.assertNotIn("one-page-cv", text)
 
+    def test_press_coverage_on_the_aurora_page_only(self):
+        for rel, heading in [("work/aurora-rocketry/index.html", "In the news"),
+                             ("it/work/aurora-rocketry/index.html", "Sui giornali")]:
+            html = (self.out / rel).read_text()
+            self.assertIn(f'id="news-title">{heading}</h2>', html)
+            self.assertIn('<a href="https://example.org/news/forli/?id=7" rel="noopener noreferrer" target="_blank">'
+                          'Il razzo Fred decolla dal campus di Forlì</a>', html)
+            self.assertIn('referrerpolicy="no-referrer"', html)
+            self.assertRegex(html, r'<a href="https://news\.google\.com/search\?q=%22Aurora\+Rocketry%22&amp;hl=(it-IT|en-US)[^"]*"[^>]*>'
+                                   + ("Show more" if heading == "In the news" else "Mostra altri"))
+            self.assertNotIn("javascript:", html)
+        self.assertIn("27 Ott 2026", (self.out / "it/work/aurora-rocketry/index.html").read_text())
+        self.assertNotIn('id="news"', (self.out / "work/lamp/index.html").read_text())
+        sitemap = (self.out / "sitemap.xml").read_text()
+        today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+        self.assertIn(f"<loc>https://aleemont.dev/work/aurora-rocketry/</loc>\n    <lastmod>{today}</lastmod>", sitemap)
+
     def test_offline_build_drops_optional_sections(self):
         with tempfile.TemporaryDirectory() as tmp:
             build.build(Path(tmp), offline=True)
             html = (Path(tmp) / "index.html").read_text()
         self.assertNotIn('class="heatmap"', html)
         self.assertIn('id="writing"', html)
+        with tempfile.TemporaryDirectory() as tmp:
+            build.build(Path(tmp), offline=True)
+            self.assertNotIn('id="news"', (Path(tmp) / "work/aurora-rocketry/index.html").read_text())
 
 
 if __name__ == "__main__":
