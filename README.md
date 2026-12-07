@@ -2,7 +2,7 @@
 
 My portfolio. A small Python generator turns `site/content.toml` into a static site
 in English (`/`) and Italian (`/it/`), with a case-study page for each featured project.
-GitHub Actions builds and deploys it on every push to `main`, and once a day to refresh
+GitHub Actions builds and deploys it on every push to `main`, and every hour to refresh
 the activity heatmap and the latest posts from [blog.aleemont.dev](https://blog.aleemont.dev).
 
 ## Layout
