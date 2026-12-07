@@ -185,7 +185,50 @@ class NewsTest(unittest.TestCase):
         self.assertEqual((pinned.title, pinned.source), ("Fred vola", "Example Net"))
         forli = articles[urls.index("https://example.org/news/forli/?id=7")]
         self.assertEqual(forli.image, "https://example.org/own.jpg")  # the article's photo beats Bing's thumbnail
-        self.assertFalse(any("google.com" in call.args[0] and "CBM" in call.args[0] for call in fetch.call_args_list))
+        self.assertFalse(any("news.google.com" in u for u in urls))  # unresolved and without a photo: left out
+
+    def test_logos_and_default_share_images_are_not_photos(self):
+        for generic in ["https://www.newsistruzione.it/images/template/logos/og-default.png",
+                        "https://paper.example/static/og_default.jpg", "https://paper.example/img/placeholder.png"]:
+            self.assertIsNone(news._https_image(generic), generic)
+        photo = "https://paper.example/image-service/view/abc/razzo-fred.jpg?w=1200"
+        self.assertEqual(news._https_image(photo), photo)
+
+    def test_opaque_google_links_are_resolved_by_google(self):
+        link = "https://news.google.com/rss/articles/CBMiTokEn?oc=5"
+        page = '<c-wiz><div jscontroller="x" data-n-a-sg="SIG" data-n-a-ts="1761550000"></div></c-wiz>'
+        inner = json.dumps(["garturlres", "https://paper.example/fred?utm_source=gn", 1])
+        answer = ")]}'\n\n" + json.dumps([["wrb.fr", "Fbv4je", inner, None, None, None, "generic"],
+                                           ["di", 42], ["af.httprm", 41, "0", 7]])
+
+        class Response:
+            def __init__(self, text):
+                self.text = text
+
+            def raise_for_status(self):
+                pass
+
+        with mock.patch("src.news.requests.get", return_value=Response(page)) as get, \
+                mock.patch("src.news.requests.post", return_value=Response(answer)) as post:
+            self.assertEqual(news.resolve_google(link), "https://paper.example/fred")
+        self.assertEqual(get.call_args.args[0], "https://news.google.com/rss/articles/CBMiTokEn")
+        sent = json.loads(post.call_args.kwargs["data"]["f.req"])[0][0]
+        self.assertEqual(sent[0], "Fbv4je")
+        self.assertEqual(json.loads(sent[1])[2:], ["CBMiTokEn", 1761550000, "SIG"])
+        with mock.patch("src.news.requests.get", side_effect=OSError("offline")):
+            self.assertEqual(news.resolve_google(link), link)  # best effort: the link stays as it was
+        self.assertEqual(news.resolve_google("https://paper.example/a"), "https://paper.example/a")
+
+    def test_only_articles_with_a_photo_are_shown_unless_pinned(self):
+        found = [news.Article("Con foto", "https://a.example/1", "A", dt.date(2026, 10, 1), "https://a.example/1.jpg"),
+                 news.Article("Senza foto", "https://b.example/2", "B", dt.date(2026, 10, 2))]
+        pinned = news.Article("Scelto a mano", "https://c.example/3", "C", dt.date(2026, 9, 1))
+        with mock.patch("src.news._pinned", return_value=[pinned]), \
+                mock.patch("src.news._search_urls", return_value=[("https://search.example/rss", True)]), \
+                mock.patch("src.news._get"), mock.patch("src.news.parse_rss", return_value=found), \
+                mock.patch("src.news.fetch_page", return_value={}):
+            articles = news.load({**self.CFG, "pinned": [pinned.url]})
+        self.assertEqual([a.title for a in articles], ["Con foto", "Scelto a mano"])
 
     def test_cache_is_reused_until_it_is_missing(self):
         import os

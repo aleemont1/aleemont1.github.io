@@ -6,7 +6,8 @@ Two sources, merged and deduplicated:
   the page's own Open Graph tags, so only the URL has to be typed.
 * discovery: the Bing News and Google News RSS search for the team's name. Bing links carry the
   real article URL (and a thumbnail). Google's are redirects; the old ones encode the article's
-  URL and are decoded, the new ones stay opaque (no photo). Bing matches "aurora" and "rocketry"
+  URL and are decoded offline, the new opaque ones are resolved by asking Google News itself (the
+  same call its own redirect page makes), for the few articles that make the list. Bing matches "aurora" and "rocketry"
   on their own (NASA's auroral rockets, for example), so its results must literally mention the
   team's name in the title or snippet. Google honours the quoted phrase in the article's full
   text, which is how it finds pieces whose headline never names the team ("Il razzo Fred vola"),
@@ -14,6 +15,9 @@ Two sources, merged and deduplicated:
 
 Every network step is best effort: a source being down must not break the portfolio, it just
 leaves the section smaller (or hidden, when nothing at all came back).
+
+Only articles with a real photo are shown: an outlet's logo or default share image doesn't count.
+Pinned articles are the exception, since someone chose them by hand.
 """
 
 from __future__ import annotations
@@ -40,6 +44,9 @@ HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8",
 }
 MAX_PAGE_BYTES = 600_000  # the Open Graph tags are in <head>; no need to download a whole article
+# Share images that are an outlet's logo or a site-wide placeholder, not a photo of the story.
+GENERIC_IMAGE = re.compile(r"logo|placeholder|(^|[/_-])(og[_-]?)?default[^/]*$|blank\.", re.I)
+GOOGLE_DECODE = "https://news.google.com/_/DotsSplashUi/data/batchexecute"
 TRACKING = re.compile(r"^(utm_.*|fbclid|gclid|mc_cid|mc_eid|ref|ref_src|cmpid|_ga)$", re.I)
 
 
@@ -71,7 +78,9 @@ def _https_image(url: str | None, base: str | None = None) -> str | None:
     url = urljoin(base, url.strip()) if base else url.strip()
     if url.startswith("http://"):  # Bing hands out http thumbnails; they exist on https too
         url = "https://" + url[len("http://"):]
-    return url if url.startswith("https://") else None
+    if not url.startswith("https://") or GENERIC_IMAGE.search(urlsplit(url).path):
+        return None
+    return url
 
 
 def _fold(text: str) -> str:
@@ -132,6 +141,55 @@ def _decode_google(link: str) -> str:
         return link
     found = re.search(rb"https?://[\x21-\x7e]+", raw)
     return found.group(0).decode("ascii") if found else link
+
+
+def _google_params(html: str) -> tuple[str, str] | None:
+    """Signature and timestamp that Google's redirect page passes to its own decoding call."""
+    sg = re.search(r'data-n-a-sg="([^"]+)"', html)
+    ts = re.search(r'data-n-a-ts="(\d+)"', html)
+    return (sg.group(1), ts.group(1)) if sg and ts else None
+
+
+def _google_answer(text: str) -> str | None:
+    """The article URL in a ``batchexecute`` answer (a ``)]}'`` line, then JSON rows)."""
+    for block in text.split("\n\n")[1:]:
+        try:
+            rows = json.loads(block)
+        except ValueError:
+            continue
+        for row in rows:
+            if isinstance(row, list) and len(row) > 2 and row[:2] == ["wrb.fr", "Fbv4je"] and row[2]:
+                found = json.loads(row[2])
+                if isinstance(found, list) and len(found) > 1 and isinstance(found[1], str):
+                    return found[1]
+    return None
+
+
+def resolve_google(link: str, timeout: float = 15) -> str:
+    """The real article behind an opaque Google News link, or the link itself when Google won't say."""
+    parts = urlsplit(link)
+    if parts.netloc.lower() != "news.google.com" or "/articles/" not in parts.path:
+        return link
+    token = parts.path.rsplit("/", 1)[-1]
+    try:
+        params = _google_params(_get(f"https://news.google.com/rss/articles/{token}", timeout).text)
+        if not params:
+            raise ValueError("no signature on the redirect page")
+        signature, timestamp = params
+        request = json.dumps(["garturlreq", [["X", "X", ["X", "X"], None, None, 1, 1, "US:en", None, 1, None, None,
+                                              None, None, None, 0, 1], "X", "X", 1, [1, 1, 1], 1, 1, None, 0, 0, None, 0],
+                              token, int(timestamp), signature], separators=(",", ":"))
+        response = requests.post(GOOGLE_DECODE, timeout=timeout,
+                                 data={"f.req": json.dumps([[["Fbv4je", request, None, "generic"]]])},
+                                 headers={**HEADERS, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"})
+        response.raise_for_status()
+        found = clean_url(_google_answer(response.text))
+        if not found:
+            raise ValueError("no URL in the answer")
+        return found
+    except Exception as exc:
+        log.warning("Google News link not resolved (%s): %s", token[:24], exc)
+        return link
 
 
 def parse_rss(xml: str, phrase: str, exclude: tuple[str, ...] = (), trust: bool = False) -> list[Article]:
@@ -325,19 +383,26 @@ def load(cfg: dict, cached: str | None = None, timeout: float = 15) -> list[Arti
         except Exception as exc:
             log.warning("News search unavailable (%s): %s", urlsplit(url).netloc, exc)
 
-    articles = merge(groups, limit)
-    # Prefer the article's own photo over the search engine's thumbnail, and fill in a missing date.
-    # Pinned items were read already, and Google's redirect links can't be read at all.
+    # Look closer only at the newest candidates: a few more than needed, since some will turn out to
+    # be the same story under another link, or to have no photo.
     done = {a.url for a in pinned}
-    enriched = []
-    for article in articles:
+    candidates = []
+    for article in merge(groups, limit * 3):
+        if _is_google(article):
+            article = replace(article, url=resolve_google(article.url, timeout))
+            if clean_url(article.url) in done:  # a pinned article, already read
+                continue
         if article.url not in done and not _is_google(article):
+            # Prefer the article's own photo over the search engine's thumbnail; fill in a missing date.
             info = fetch_page(article.url, timeout)
             article = replace(article, image=info.get("image") or article.image,
                               date=article.date or info.get("date"))
-        enriched.append(article)
-    log.info("News: %d articles (%d with a photo)", len(enriched), sum(1 for a in enriched if a.image))
-    return enriched
+        candidates.append(article)
+    articles = [a for a in merge([pinned, candidates], len(candidates) + len(pinned))
+                if a.image or a.url in done][:limit]
+    log.info("News: %d articles (%d with a photo) out of %d candidates",
+             len(articles), sum(1 for a in articles if a.image), len(candidates))
+    return articles
 
 
 # --- A cache, so the site can rebuild often while the news refresh rarely ----------------------

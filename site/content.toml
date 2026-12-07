@@ -38,15 +38,16 @@ knows_about = ["Embedded software", "C++", "ESP32", "FreeRTOS", "LoRa", "Rocket 
 noindex_paths = ["/curriculum-vitae/", "/one-page-cv/"]
 
 # Press coverage shown at the bottom of the Aurora Rocketry page (src/news.py). It is looked up
-# at build time, once a month. `pinned` URLs always show up: title, photo,
-# outlet and date are read from the page itself. Everything else comes from a news search: Bing's
-# results must contain `phrase` in the title or snippet, Google's quoted search is trusted.
+# at build time, once a month. `pinned` URLs always show up: title, photo, outlet and date are
+# read from the page itself. Everything else comes from a news search: Bing's results must contain
+# `phrase` in the title or snippet, Google's quoted search is trusted. Searched articles show up
+# only with a real photo (not the outlet's logo), so pin the original piece, not a rewrite.
 [news]
 phrase = "Aurora Rocketry"
 query = "\"Aurora Rocketry\""
 markets = ["it-IT", "en-US"]
 limit = 4
-pinned = ["https://www.newsistruzione.it/2026/10/27/razzo-fred-campus-forli"]
+pinned = ["https://www.ilrestodelcarlino.it/forli/cronaca/il-razzo-fred-puo-volare-c4cc77f4"]
 exclude_domains = ["aleemont.dev", "aleemont1.github.io", "blog.aleemont.dev"]
 
 # Interface strings
