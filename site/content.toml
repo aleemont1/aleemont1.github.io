@@ -6,7 +6,8 @@
 # The build fails if a translated field is missing a language.
 #
 # Sources for the facts: the LAMP paper, the bachelor's thesis, the LAMP
-# README, the CV and aurorarocketry.eu. Keep numbers traceable to one of them.
+# README, the CV, aurorarocketry.eu and, for Hyperion, hyperion.ng issues
+# #2061, #2062 and PR #2064. Keep numbers traceable to one of them.
 
 languages = ["en", "it"]
 default_language = "en"
@@ -295,6 +296,14 @@ body = { en = [
   "Ho fatto girare 295.800 simulazioni ns-3 su canali statici, urbani, rurali e sull'acqua. Rispetto allo stop-and-wait, la portata con il 90% di consegna cresce del 22–35% in canale urbano, del 14% sull'acqua e dell'8–17% in campagna. Dove il canale è pulito, le modalità SACK sono più veloci del 14–16% a SF7.",
   "Quello che LAMP non cambia è il duty cycle. Con un limite del 10% il throughput sostenuto dipende dal tempo in aria, circa 488 bit/s a SF7, qualunque sia la modalità. Cambia quanto dura un singolo trasferimento e quanto è probabile che superi il fading. Le simulazioni sono state verificate al banco con due schede ESP32-S3 / SX1262, con scarti entro il 7%.",
 ] }
+
+[[projects]]
+slug = "hyperion"
+title = "Hyperion"
+subtitle = { en = "Open source: Wayland screen capture", it = "Open source: cattura dello schermo su Wayland" }
+stack = ["C++", "Qt", "PipeWire", "D-Bus"]
+summary = { en = "Hyperion drives ambient LEDs from what's on screen, but it couldn't capture a Wayland session, a request open since 2020. I wrote the Wayland grabber: it asks the desktop for the screen once, through xdg-desktop-portal, and reads the frames from PipeWire, so it also works as a systemd user service. It's merged upstream, together with my fix for lock-screen events under systemd.", it = "Hyperion accende i LED ambientali in base a quello che c'è sullo schermo, ma non riusciva a catturare una sessione Wayland, una richiesta aperta dal 2020. Ho scritto il grabber per Wayland: chiede lo schermo al desktop una volta sola, tramite xdg-desktop-portal, e legge i frame da PipeWire, quindi funziona anche come servizio utente di systemd. È stato unito upstream, insieme alla mia correzione per gli eventi di blocco schermo con systemd." }
+links = [{ kind = "code", url = "https://github.com/hyperion-project/hyperion.ng/pull/2064" }]
 
 [[projects]]
 slug = "okin-simulator"
